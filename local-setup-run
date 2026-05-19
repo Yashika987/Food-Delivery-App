@@ -1,0 +1,485 @@
+Food Delivery App - Local Setup and Run Guide (macOS)
+
+Purpose
+This guide gives a full, practical setup path for running the entire project on a local macOS machine from zero.
+
+==================================================
+1. macOS Prerequisites
+==================================================
+
+Minimum recommended hardware
+- CPU: 4 cores or higher
+- RAM: 16 GB recommended (8 GB minimum)
+- Storage: 20 GB free
+
+Operating system
+- macOS Ventura, Sonoma, Sequoia or newer
+
+Apple Silicon compatibility (M1, M2, M3, M4)
+- All Docker images used in this project are multi-architecture and run natively on ARM64.
+- No Rosetta or emulation layer needed.
+- Intel Macs are also fully supported.
+
+==================================================
+2. Required Tools
+==================================================
+
+You need these tools installed:
+- Homebrew
+- Git
+- Docker Desktop
+- Node.js 20+
+
+Optional but useful:
+- Postman
+- jq
+- kcat (Kafka command-line debugging)
+
+--------------------------------------------------
+2.1 Install Homebrew
+--------------------------------------------------
+
+Open Terminal and run:
+
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+
+Then verify:
+
+brew --version
+
+--------------------------------------------------
+2.2 Install Git
+--------------------------------------------------
+
+brew install git
+
+git --version
+
+--------------------------------------------------
+2.3 Install Docker Desktop
+--------------------------------------------------
+
+Install using Homebrew cask:
+
+brew install --cask docker
+
+Then:
+- Open Docker Desktop from Applications
+- Complete first-run setup
+- Wait until Docker shows Engine running
+
+Recommended Docker Desktop settings for this project:
+- Settings -> Resources -> CPU: 4+, Memory: 8 GB minimum (12-16 GB preferred)
+- Settings -> General -> Use Docker Compose V2: enabled
+- Settings -> Advanced -> choose a disk image location with at least 20 GB free
+
+Optional first-time checks in Docker Desktop:
+- Confirm Docker Engine is running
+- Confirm no startup error in Docker Desktop dashboard
+
+Verify:
+
+docker --version
+docker compose version
+docker info
+
+Run a one-time sanity container:
+
+docker run --rm hello-world
+
+If hello-world succeeds, Docker CLI and engine connectivity are good.
+
+--------------------------------------------------
+2.4 Install Node.js 20
+--------------------------------------------------
+
+brew install node@20
+
+echo 'export PATH="/opt/homebrew/opt/node@20/bin:$PATH"' >> ~/.zshrc
+source ~/.zshrc
+
+node -v
+npm -v
+
+--------------------------------------------------
+2.5 Verify Docker CLI Context and Compose
+--------------------------------------------------
+
+Note: These commands require the project code to be cloned first.
+Run these after completing Step 3 (Get the Project Code).
+
+Check active Docker context:
+
+docker context ls
+
+Expected:
+- One context marked with * as active (typically default or desktop-linux)
+
+Check compose file can be resolved:
+
+docker compose config > /tmp/fd-compose-check.yaml
+
+If this command completes without errors, compose syntax and env expansion are valid.
+
+==================================================
+3. Get the Project Code
+==================================================
+
+If cloning from Git:
+
+git clone <your-repo-url>
+cd food-delivery-app
+
+If copying directly:
+- Copy folder to local machine
+- Open Terminal in folder root where docker-compose.yml exists
+
+==================================================
+4. Verify Required Files Exist
+==================================================
+
+Run:
+
+ls -la
+
+You should see at least:
+- docker-compose.yml
+- .env
+- gateway/
+- infra/
+- services/
+- ui/
+- scripts/
+
+--------------------------------------------------
+4.1 Verify .env file
+--------------------------------------------------
+
+The .env file is required for Docker Compose to resolve variables.
+
+Check if it exists:
+
+test -f .env && echo '.env exists' || echo '.env MISSING'
+
+If missing, copy from the template:
+
+cp .env.example .env
+
+Review contents:
+
+cat .env
+
+Ensure all values are present. The defaults work for local development.
+
+--------------------------------------------------
+4.2 Validate Docker Compose config
+--------------------------------------------------
+
+This confirms compose syntax and env variable expansion work:
+
+docker compose config > /dev/null && echo 'Compose config valid' || echo 'Compose config ERROR'
+
+==================================================
+5. Start the Full Application
+==================================================
+
+From project root:
+
+docker info
+docker compose version
+
+docker compose up -d --build
+
+First run expectations:
+- Docker will download base images (~3-5 GB total): postgres, mongo, redis, kafka, nginx, node, python, maven, golang, alpine.
+- Each service Dockerfile will build. The Java order-service build takes the longest (Maven downloads dependencies).
+- Total first-run time: 5-15 minutes depending on internet speed and machine.
+- Subsequent runs are much faster because images and layers are cached.
+
+Check status:
+
+docker compose ps
+
+All containers should move to running or healthy state.
+
+--------------------------------------------------
+5.1 Wait for healthy infrastructure
+--------------------------------------------------
+
+Before seeding or using the app, infrastructure must be healthy.
+
+Run this and wait until all show healthy:
+
+watch -n 2 'docker compose ps'
+
+Or check manually:
+
+docker compose ps --format "table {{.Name}}\t{{.Status}}"
+
+Key containers to watch:
+- fd-postgres: must show healthy
+- fd-mongodb: must show healthy
+- fd-redis: must show healthy
+- fd-kafka: must show healthy (takes longest, up to 30-60 seconds)
+
+Only proceed to Step 6 after all four show healthy.
+
+--------------------------------------------------
+5.2 Monitor resource usage
+--------------------------------------------------
+
+This stack runs 14 containers. Monitor resource consumption:
+
+Terminal method:
+
+docker stats --no-stream
+
+Docker Desktop method:
+- Open Docker Desktop
+- Click Containers tab
+- View CPU and memory per container
+- If total memory exceeds available RAM, increase Docker Desktop allocation:
+  Settings -> Resources -> Memory
+
+Expected total memory usage: 4-6 GB under normal load.
+
+==================================================
+6. Seed Demo Data
+==================================================
+
+IMPORTANT: Only run this after all infrastructure containers are healthy (Step 5.1).
+
+After services are up:
+
+node scripts/seed-demo.mjs
+
+If the seed script fails:
+- Wait 15-20 seconds and retry. Services may still be initializing.
+- Check if auth-service is ready:
+  curl -s http://localhost/api/auth/health
+- Check if restaurant-service is ready:
+  curl -s http://localhost/api/restaurants/restaurants
+- If both return valid JSON, retry the seed.
+
+Expected result:
+- Demo users created (or reused)
+- Demo restaurants created
+- Demo menu items created
+
+Demo login credentials:
+- customer@demo.local / Pass@123
+- owner@demo.local / Pass@123
+- driver@demo.local / Pass@123
+
+==================================================
+7. Open and Use the App
+==================================================
+
+Open browser:
+- Customer UI: http://localhost:5173
+- Gateway health: http://localhost/health
+- Kafka UI: http://localhost:8080
+
+Docker Desktop dashboard:
+- Open Docker Desktop -> Containers tab
+- You should see all 14 containers grouped under food-delivery-app
+- Green dot = running, Grey = stopped
+- Click any container name to view its logs, inspect, or open terminal
+- Use the search bar to filter containers by name (e.g., "order")
+
+Quick functional check:
+1. Login as customer
+2. Browse restaurants and menus
+3. Add items to cart
+4. Place order
+5. Open My Orders
+6. Open Tracking page
+
+Role checks:
+- Owner login: create restaurant and add menu item
+- Driver login: send location and update delivery status
+
+==================================================
+8. Verify Services Individually
+==================================================
+
+Service endpoints:
+- Auth: http://localhost/api/auth/
+- Restaurants: http://localhost/api/restaurants/
+- Orders: http://localhost/api/orders/
+- Payments: http://localhost/api/payments/
+- Delivery: http://localhost/api/delivery/
+- Notifications: http://localhost/api/notifications/
+
+Container logs:
+
+docker compose logs -f
+
+One service logs:
+
+docker compose logs -f order-service
+
+==================================================
+9. Useful Day-to-Day Commands
+==================================================
+
+Docker Desktop and CLI health checks:
+
+docker version
+docker info
+docker context ls
+docker compose version
+
+Start stack:
+
+docker compose up -d --build
+
+Stop stack:
+
+docker compose down
+
+Stop and remove all volumes (clean reset):
+
+docker compose down -v
+
+Restart one service:
+
+docker compose restart order-service
+
+Rebuild one service:
+
+docker compose up -d --build order-service
+
+Run API smoke checks:
+
+chmod +x scripts/api-smoke.sh
+./scripts/api-smoke.sh
+
+Run API smoke checks with custom base URL:
+
+API_BASE_URL=http://localhost ./scripts/api-smoke.sh
+
+Postman collection for manual testing:
+
+postman/food-delivery-local.postman_collection.json
+
+==================================================
+10. Troubleshooting
+==================================================
+
+Problem: Port already in use
+- Check port conflicts:
+  lsof -i :80
+  lsof -i :5173
+  lsof -i :5432
+- Stop conflicting process or change port mapping
+
+Problem: Docker daemon not running
+- Open Docker Desktop and wait for engine ready (green icon in menu bar)
+- Verify with: docker info
+- If Docker Desktop shows "Docker Desktop starting...", wait until it finishes
+- Re-run docker compose command
+
+Problem: Seed script fails
+- Ensure stack is healthy first: docker compose ps
+- Retry after services become ready
+- Check auth and restaurant logs:
+  docker compose logs -f auth-service
+  docker compose logs -f restaurant-service
+
+Problem: UI loads but APIs fail
+- Confirm gateway is running on 80
+- Test gateway health endpoint
+- Check nginx routing file and service logs
+
+Problem: API smoke script fails with JSON parse error
+- Confirm services are fully up: docker compose ps
+- Re-run seed first: node scripts/seed-demo.mjs
+- Ensure Node.js is installed and available in PATH
+
+Problem: stale or corrupted local data
+- Full reset:
+  docker compose down -v
+  docker compose up -d --build
+  node scripts/seed-demo.mjs
+
+Problem: Containers running but high CPU or memory
+- Check resource usage: docker stats --no-stream
+- Kafka and order-service (Java) use the most memory
+- Increase Docker Desktop memory: Settings -> Resources -> Memory -> set to 12-16 GB
+- If on 8 GB RAM machine, consider stopping kafka-ui to free resources:
+  docker compose stop kafka-ui
+
+==================================================
+11. Security Note for Local Practice
+==================================================
+
+Current credentials and secrets are local-development defaults.
+Do not use these exact values in production.
+
+Before any deployment practice beyond localhost:
+- Rotate JWT secret
+- Use stronger database passwords
+- Add TLS and secret management
+
+==================================================
+12. What to Practice Next (DevOps Track)
+==================================================
+
+After local success, next practical steps:
+1. Add health-based startup checks in CI.
+2. Add smoke tests that run after compose up.
+3. Add centralized logging stack (ELK or Loki+Grafana).
+4. Add metrics and dashboards (Prometheus + Grafana).
+5. Container registry push and deploy workflow.
+6. Kubernetes migration with Helm or Kustomize.
+7. Terraform for reproducible infrastructure.
+8. GitOps with ArgoCD or Flux.
+9. Secrets management with Vault or sealed-secrets.
+10. Service mesh exploration with Istio or Linkerd.
+
+==================================================
+13. DevOps Quick Reference Card
+==================================================
+
+You do NOT need to understand the application source code.
+Everything runs inside Docker containers. Here is what you need to know:
+
+What you control (infra/config files):
+- docker-compose.yml        → service definitions, networking, volumes
+- .env                      → all environment variables (DB creds, ports, secrets)
+- gateway/nginx.conf         → API routing and load balancing config
+- infra/postgres/init.sql    → database schema (runs once on fresh volume)
+- infra/mongo/init.js        → MongoDB schema (runs once on fresh volume)
+- Each service's Dockerfile   → build instructions (base image, deps, start cmd)
+
+What you DON'T need to touch:
+- Application source code (*.js, *.py, *.java, *.go, *.jsx)
+- Package manifests (package.json, requirements.txt, pom.xml, go.mod)
+- These are consumed by Dockerfiles automatically during build
+
+Day-to-day operations cheat sheet:
+
+  Task                          Command
+  ----                          -------
+  Start everything              docker compose up -d --build
+  Stop everything               docker compose down
+  Full reset (wipe data)        docker compose down -v
+  Check health                  docker compose ps
+  View all logs                 docker compose logs -f
+  View one service log          docker compose logs -f order-service
+  Restart one service           docker compose restart auth-service
+  Rebuild one service           docker compose up -d --build payment-service
+  Seed demo data                node scripts/seed-demo.mjs
+  Run smoke tests               ./scripts/api-smoke.sh
+  Check resource usage          docker stats --no-stream
+  Shell into container          docker exec -it fd-postgres bash
+  Check DB manually             docker exec -it fd-postgres psql -U postgres -d order_db
+  Check Mongo manually          docker exec -it fd-mongodb mongosh -u admin -p admin123
+  Check Redis manually          docker exec -it fd-redis redis-cli
+  View Kafka topics             Open http://localhost:8080 (Kafka UI)
+  Check container networking    docker network inspect food-delivery-app_food-network
+  Prune unused images           docker image prune -f
+  Prune everything              docker system prune -a --volumes
+
+End of guide.

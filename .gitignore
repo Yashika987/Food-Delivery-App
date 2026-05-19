@@ -1,0 +1,13 @@
+.env
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+target/
+*.class
+*.jar
+vendor/
+tmp/
+.DS_Store
+Thumbs.db
+*.log
